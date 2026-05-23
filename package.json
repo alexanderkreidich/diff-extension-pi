@@ -1,0 +1,15 @@
+{
+  "name": "diff-extension-pi",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Pi extension adding a /diff slash command and terminal diff renderer.",
+  "scripts": {
+    "install:pi": "./install.sh",
+    "uninstall:pi": "./install.sh --uninstall"
+  },
+  "pi": {
+    "extensions": [
+      "./.pi-extension/pi-diff-viewer"
+    ]
+  }
+}
