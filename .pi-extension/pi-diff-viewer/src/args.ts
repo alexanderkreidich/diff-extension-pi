@@ -5,6 +5,8 @@ export interface DiffCommandOptions {
 	staged: boolean;
 	gitMode: boolean;
 	maxLines: number;
+	maxLinesExplicit: boolean;
+	noOverlay: boolean;
 	positionals: string[];
 	gitArgs: string[];
 }
@@ -13,7 +15,7 @@ export type DiffCommandParseResult =
 	| { ok: true; options: DiffCommandOptions }
 	| { ok: false; error: string };
 
-const DEFAULT_MAX_LINES = 800;
+const DEFAULT_MAX_LINES = 10_000;
 
 export function parseDiffCommandArgs(rawArgs: string, overrides: Partial<DiffCommandOptions> = {}): DiffCommandParseResult {
 	const raw = rawArgs.trim();
@@ -28,6 +30,8 @@ export function parseDiffCommandArgs(rawArgs: string, overrides: Partial<DiffCom
 		staged: false,
 		gitMode: false,
 		maxLines: DEFAULT_MAX_LINES,
+		maxLinesExplicit: false,
+		noOverlay: false,
 		positionals: [],
 		gitArgs: [],
 		...overrides,
@@ -67,19 +71,25 @@ export function parseDiffCommandArgs(rawArgs: string, overrides: Partial<DiffCom
 			continue;
 		}
 
+		if (token === "--no-overlay" || token === "--inline" || token === "--message-only") {
+			options.noOverlay = true;
+			continue;
+		}
+
 		if (token === "--staged" || token === "--cached") {
 			options.staged = true;
 			continue;
 		}
 
-		if (token === "--max-lines") {
-			const value = tokens[++i];
+		if (token === "--max-lines" || token.startsWith("--max-lines=")) {
+			const value = token === "--max-lines" ? tokens[++i] : token.slice("--max-lines=".length);
 			if (!value) return { ok: false, error: "--max-lines requires a number" };
 			const parsed = Number.parseInt(value, 10);
 			if (!Number.isFinite(parsed) || parsed <= 0) {
 				return { ok: false, error: "--max-lines must be a positive number" };
 			}
-			options.maxLines = Math.min(parsed, 2_000);
+			options.maxLines = Math.min(parsed, 50_000);
+			options.maxLinesExplicit = true;
 			continue;
 		}
 
@@ -148,7 +158,9 @@ export const DIFF_USAGE = `/diff usage:
   /diff <path>                  Show git diff for a path, or render a patch file
   /diff <path> <path...>        Show git diff for multiple paths
   /diff git <git-diff-args...>  Pass arguments directly to git diff
-  /diff --ask [source]          Render the diff and ask the agent to review it
+  /diff --max-lines=200         Cap stored/rendered diff lines for the session message
+  /diff --no-overlay            Keep the diff inline instead of opening the overlay viewer
+  /diff --ask [source]          Render the diff, select review files, then ask the agent
   /review-diff [source]         Shortcut for /diff --ask [source]
 
 Examples:

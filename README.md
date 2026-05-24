@@ -1,8 +1,14 @@
 # diff-extension-pi
 
-Pi extension that adds a `/diff` slash command.
+A minimal Pi extension that adds a `/diff` slash command for browsing git changes in a full-screen terminal diff viewer.
 
-The implementation lives in `.pi-extension/pi-diff-viewer/` and follows the provided design spec's extension integration guidance: keep the extension thin, register slash commands, and leave a future full `@pierre/diffs` web viewer to Pi's frontend/runtime.
+![Pi diff extension screenshot](docs/diff-extension.png)
+
+## What it does
+
+- Opens git diffs in an overlay instead of pasting them into chat.
+- Shows changed files in a sidebar and the selected file as a unified diff.
+- Lets `/review-diff` send only selected files to the agent for review.
 
 ## Install
 
@@ -10,15 +16,32 @@ The implementation lives in `.pi-extension/pi-diff-viewer/` and follows the prov
 ./install.sh
 ```
 
-Then run `/reload` inside Pi or restart Pi.
+Then reload Pi with `/reload`, or restart Pi.
+
+To uninstall:
+
+```bash
+./install.sh --uninstall
+```
 
 ## Usage
 
+Most of the time, use one of these:
+
 ```text
-/diff                         Show current working-tree git diff
-/diff --staged                Show staged git diff
-/diff <path>                  Show git diff for a path, or render a patch file
+/diff                         Show working-tree changes
+/review-diff [source]         Pick files and ask the agent to review them
+```
+
+`/diff` opens your current working-tree changes in the full-screen diff viewer, without adding the diff to chat.
+
+`/review-diff [source]` opens the diff viewer in review mode. Pick the files you want, then send only those selected changes to the agent for review. `source` is optional; it can be `--staged`, a path, or another supported diff source.
+
+## Additional usage
+
+```text
+/diff --staged                Show staged changes
+/diff <path>                  Show changes for a file/path, or render a patch file
 /diff git <git-diff-args...>  Pass arguments directly to git diff
-/diff --ask [source]          Render and ask the agent to review it
-/review-diff [source]         Shortcut for /diff --ask [source]
+/diff --no-overlay            Print the diff inline instead of opening the viewer
 ```

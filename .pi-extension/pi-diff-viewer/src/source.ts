@@ -6,6 +6,7 @@ export interface ResolvedDiff {
 	diff: string;
 	sourceLabel: string;
 	sourceKind: "git" | "patch-file" | "inline-patch";
+	branch?: string;
 	command?: string;
 }
 
@@ -42,7 +43,7 @@ export async function resolveDiffInput(
 	}
 
 	if (options.gitMode) {
-		return runGitDiff(pi, ctx, options.gitArgs, `git diff ${options.gitArgs.join(" ")}`.trim());
+		return runGitDiff(pi, ctx, options.gitArgs, `git diff ${options.gitArgs.join(" ")}`.trim(), { fullFileContext: false });
 	}
 
 	const pathArgs = options.positionals.map(stripAtPrefix);
@@ -70,9 +71,14 @@ async function runGitDiff(
 	ctx: CommandContextLike,
 	gitArgs: string[],
 	sourceLabel: string,
+	options: { fullFileContext?: boolean } = {},
 ): Promise<ResolveDiffResult> {
-	const args = ["diff", "--no-color", "--no-ext-diff", ...gitArgs];
-	const result = await pi.exec("git", args, { cwd: ctx.cwd, timeout: 30_000, signal: ctx.signal });
+	const effectiveGitArgs = options.fullFileContext === false ? gitArgs : withFullFileContext(gitArgs);
+	const args = ["diff", "--no-color", "--no-ext-diff", ...effectiveGitArgs];
+	const [result, branch] = await Promise.all([
+		pi.exec("git", args, { cwd: ctx.cwd, timeout: 30_000, signal: ctx.signal }),
+		readCurrentGitBranch(pi, ctx),
+	]);
 	const code = result.code ?? 0;
 	if (code !== 0) {
 		const stderr = (result.stderr ?? "").trim();
@@ -85,8 +91,9 @@ async function runGitDiff(
 		ok: true,
 		value: {
 			diff: result.stdout ?? "",
-			sourceLabel,
+			sourceLabel: formatGitSourceLabel(sourceLabel, branch),
 			sourceKind: "git",
+			branch,
 			command: `git ${args.map(shellQuoteForDisplay).join(" ")}`,
 		},
 	};
@@ -121,6 +128,34 @@ export function looksLikePatchText(text: string): boolean {
 		trimmed.startsWith("Index: ") ||
 		/^@@\s/m.test(trimmed)
 	);
+}
+
+async function readCurrentGitBranch(pi: PiExec, ctx: CommandContextLike): Promise<string | undefined> {
+	const branch = await pi.exec("git", ["branch", "--show-current"], { cwd: ctx.cwd, timeout: 5_000, signal: ctx.signal });
+	const branchName = (branch.stdout ?? "").trim();
+	if (branchName) return branchName;
+
+	const commit = await pi.exec("git", ["rev-parse", "--short", "HEAD"], { cwd: ctx.cwd, timeout: 5_000, signal: ctx.signal });
+	const shortSha = (commit.stdout ?? "").trim();
+	return shortSha ? `detached ${shortSha}` : undefined;
+}
+
+function formatGitSourceLabel(sourceLabel: string, branch: string | undefined): string {
+	if (!branch) return sourceLabel;
+	if (sourceLabel === "working-tree git diff") return `${branch} · working tree`;
+	if (sourceLabel === "staged git diff") return `${branch} · staged`;
+	if (sourceLabel.startsWith("staged git diff for ")) return `${branch} · staged · ${sourceLabel.slice("staged git diff for ".length)}`;
+	if (sourceLabel.startsWith("git diff for ")) return `${branch} · ${sourceLabel.slice("git diff for ".length)}`;
+	return `${branch} · ${sourceLabel}`;
+}
+
+function withFullFileContext(gitArgs: string[]): string[] {
+	if (gitArgs.some(isContextOption)) return gitArgs;
+	return ["--unified=999999", ...gitArgs];
+}
+
+function isContextOption(arg: string): boolean {
+	return arg === "--unified" || arg.startsWith("--unified=") || arg === "--inter-hunk-context" || arg.startsWith("--inter-hunk-context=") || /^-U\d*$/.test(arg);
 }
 
 function stripAtPrefix(value: string): string {
